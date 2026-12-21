@@ -9,11 +9,14 @@
 		respond 200
 	}
 
-	handle_path /garmin* {
+	# /garmin becomes /mcp and /garmin/x /mcp/x, as Traefik's strip and add
+	# prefix did: garmin-mcp redirects /mcp/ to /mcp, outside /garmin.
+	@garmin path /garmin /garmin/*
+	handle @garmin {
 		basic_auth {
 			{$GARMIN_AUTH_USER} {$GARMIN_AUTH_HASH}
 		}
-		rewrite * /mcp{uri}
+		uri replace /garmin /mcp 1
 		reverse_proxy {$GARMIN_UPSTREAM:garmin-mcp:8000}
 	}
 
