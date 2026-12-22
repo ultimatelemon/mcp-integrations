@@ -52,7 +52,7 @@ mcp-http's `oauth` option is a stateless authorization server that seals
 clients, codes and tokens with `ENCRYPTION_KEY`, with the upstream token inside
 the access token. Settings picked after sign-in arrive as `oauth.settings`; the
 moneybird server maps them onto its `X-Moneybird-*` headers, and real headers
-win. Traefik must also route `/.well-known/oauth-authorization-server/<name>`
+win. The cluster must also route `/.well-known/oauth-authorization-server/<name>`
 and `/.well-known/oauth-protected-resource/<name>` to the app. Clients come in
 through CIMD only (`registration: false`; moneybird trusts `claude.ai` and
 `assistent.studiosouf.com` documents): open DCR would let any redirect URI
@@ -87,21 +87,34 @@ key (perron), and one shared limiter when it counts per IP (moneybird).
 
 ## Deployment
 
-- One Dokploy application per server, all on `mcp.ultimatelemon.eu`, routed
-  by Traefik with `PathPrefix(/<name>)`. The root returns 404.
+- Everything runs on the `k8s-hel` cluster in console Project `mcp`
+  (namespace `mcp`, Infisical project mcp-integrations, environment `prod`,
+  one folder per server). The root of `mcp.ultimatelemon.eu` returns 404.
+- App `decisions` (from the `decisions` repository) owns the domain; the other
+  servers are `spec.paths` on it: `/perron`, `/moneybird` and its two
+  `/.well-known/.../moneybird` paths, and `/garmin`.
 - The proxy forwards the path unchanged; the server gets `BASE_PATH=/<name>`
   and mcp-http serves MCP on `/<name>` and `/<name>/mcp`.
-- Images: `ghcr.io/ultimatelemon/mcp-<name>`, built and deployed
-  per server by GitHub Actions only when that server changed.
+- Images: `ghcr.io/ultimatelemon/mcp-<name>`, built per server by GitHub
+  Actions only when that server changed. Apps follow `:latest` themselves.
 - CI: `code-quality.yml` on pull requests; `<name>-deployment.yml` per server
-  calls it as `quality`, then publishes and deploys. All on
-  `ultimatelemon/shared-actions` `@v2`, on GitHub-hosted runners (`runs-on: ubuntu-latest`,
+  calls it as `quality`, then publishes. All on `ultimatelemon/shared-actions`
+  `@v2`, on GitHub-hosted runners (`runs-on: ubuntu-latest`,
   `container-image: ''`, `buildkit-endpoint: ''`): the cluster runners admit
-  private repositories only. The deploy step needs the repository secret
-  `DOKPLOY_DEPLOY_URL_<NAME>` (the app's deploy webhook in Dokploy).
-- Dokploy project "Model Context Protocols": apps `perron` (with
-  `perron-redis` and volume `perron-data` on `/app/data`), `moneybird`,
-  and `postbus` (volume `postbus-data` on `/data`).
+  private repositories only.
+- postbus keeps SQLite on a volume, which Apps do not have yet, so it is a
+  hand-made Deployment `postbus` with PVC `postbus-data` on `/data`, Service
+  `postbus` and its own HTTPRoute for `/postbus`. It does not follow
+  `:latest`: after a push run
+  `kubectl -n mcp rollout restart deploy/postbus`. It has no backup yet.
+- perron runs without Redis and keeps its timetable cache in the pod.
+- garmin (`upstream/garmin`) is the third-party Taxuspt/garmin_mcp on a pinned
+  commit, App `garmin-mcp` on port 8000, behind App `garmin`: a Caddy gate
+  that checks `GARMIN_BASIC_AUTH` (`user:bcrypt`) and maps `/garmin` to
+  `/mcp` (ADR-0021). Its Garmin tokens come from `GARMIN_TOKEN_B64` (a base64
+  tar.gz of the token directory) at every start; refreshed tokens are not
+  written back, so expired ones need `garmin-mcp-auth --force-reauth` in the
+  pod and a new `GARMIN_TOKEN_B64`.
 
 ## Node 26 and install scripts
 
@@ -117,5 +130,5 @@ npm on Node 26 skips dependency install scripts unless they are listed under
    `/healthz` check under the base path.
 3. Start it with `startMcpHttpServer` from `@ultimatelemon-eu/mcp-http`, with
    `basePath` from `BASE_PATH` and `apiKey` set.
-4. Add it to the table above and the root README, and copy a
-   `<name>-deployment.yml` with its `DOKPLOY_DEPLOY_URL_<NAME>` secret.
+4. Add it to the root README, copy a `<name>-deployment.yml`, and add an
+   App in Project `mcp` plus a path on App `decisions`.

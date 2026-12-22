@@ -39,17 +39,3 @@ jobs:
       buildkit-endpoint: ''
       image: ghcr.io/${{ github.repository_owner }}/mcp-perron
       dockerfile: mcps/perron/Dockerfile
-
-  deploy:
-    if: github.ref == 'refs/heads/main'
-    needs: [publish]
-    uses: ultimatelemon/shared-actions/.github/workflows/dokploy-deploy.yml@v2
-    with:
-      runs-on: ubuntu-latest
-      container-image: ''
-      environment: perron
-      url: https://mcp.ultimatelemon.eu/perron
-    secrets:
-      # A repository secret, not an environment secret: the calling job has no
-      # environment, so an environment secret would resolve to an empty string.
-      webhook-url: ${{ secrets.DOKPLOY_DEPLOY_URL_PERRON }}
